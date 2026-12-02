@@ -171,7 +171,7 @@ class Backups
      */
     public static function getTotalBackupsSize()
     {
-        $backups = static::getAvailableBackups();
+        $backups = static::getAvailableBackups(true);
 
         return $backups ? array_sum(array_column($backups, 'size')) : 0;
     }
@@ -336,12 +336,19 @@ class Backups
         $trigger = $purge_config['trigger'];
         $backups = static::getAvailableBackups(true);
 
+        // Never delete the last remaining backup: a retention policy that
+        // removes the only recoverable version leaves nothing to recover.
+        if (count($backups) <= 1) {
+            return;
+        }
+
         switch ($trigger) {
             case 'number':
                 $backups_count = count($backups);
                 if ($backups_count > $purge_config['max_backups_count']) {
                     $last = end($backups);
                     unlink($last->path);
+                    unset(static::$backups[$last->time->getTimestamp()]);
                     static::purge();
                 }
                 break;
@@ -352,6 +359,7 @@ class Backups
                 $interval = $now->diff($last->time);
                 if ($interval->days > $purge_config['max_backups_time']) {
                     unlink($last->path);
+                    unset(static::$backups[$last->time->getTimestamp()]);
                     static::purge();
                 }
                 break;
@@ -362,6 +370,7 @@ class Backups
                 if ($used_space > $max_space) {
                     $last = end($backups);
                     unlink($last->path);
+                    unset(static::$backups[$last->time->getTimestamp()]);
                     static::purge();
                 }
                 break;
