@@ -250,6 +250,10 @@ class Language
 
         // if languages set
         if ($this->enabled()) {
+            // Track whether the language was explicitly set via ?lang= so the
+            // URL prefix doesn't overwrite it below.
+            $langFromQuery = false;
+
             // Check for explicit language override via ?lang= query parameter.
             // This allows switching to any language (including the default language
             // when include_default_lang is false and the URL has no language prefix).
@@ -258,6 +262,7 @@ class Language
                 $requestedLang = strtolower($requestedLang);
                 if (in_array($requestedLang, $this->languages, true)) {
                     $this->setActive($requestedLang);
+                    $langFromQuery = true;
 
                     // Store in session.
                     if (isset($this->grav['session']) && $this->grav['session']->isStarted()
@@ -266,14 +271,24 @@ class Language
                         $this->grav['session']->active_language = $this->active;
                     }
 
-                    return $uri;
+                    // Strip the ?lang= query parameter from the URI so it doesn't
+                    // leak into generated URLs or page routing. Fall through to
+                    // prefix-stripping below so any existing language prefix in
+                    // the path (e.g. /de/) is also removed when the user switches
+                    // to a different language.
+                    $langPattern = '/([?&])lang=' . preg_quote(urlencode($requestedLang), '/') . '(&|$)/';
+                    $uri = preg_replace($langPattern, '$1', $uri);
+                    $uri = rtrim($uri, '?&');
                 }
             }
 
             // Try setting language from prefix of URL (/en/blah/blah).
             if (preg_match($regex, $uri, $matches)) {
                 $this->lang_in_url = true;
-                $this->setActive($matches[2]);
+                // Only set active from URL prefix if not already explicitly set via ?lang=
+                if (!$langFromQuery) {
+                    $this->setActive($matches[2]);
+                }
                 $uri = preg_replace("/\\" . $matches[1] . '/', '', $uri, 1);
 
                 // Store in session if language is different.
@@ -287,7 +302,18 @@ class Language
                 // Try getting language from the session, else no active.
                 if (isset($this->grav['session']) && $this->grav['session']->isStarted() &&
                     $this->config->get('system.languages.session_store_active', true)) {
-                    $this->setActive($this->grav['session']->active_language ?: null);
+                    $sessionLang = $this->grav['session']->active_language ?: null;
+                    if ($sessionLang && $this->config->get('system.languages.include_default_lang') === false) {
+                        // When the default language has no URL prefix, a URL without
+                        // a language prefix always resolves to the default language.
+                        // The session must not carry a non-default language into a
+                        // non-prefixed URL, otherwise shared links to /page would
+                        // show unpredictable content depending on the visitor's
+                        // previous browsing session.
+                        $this->setActive($this->getDefault());
+                    } else {
+                        $this->setActive($sessionLang);
+                    }
                 }
                 // if still null, try from http_accept_language header
                 if ($this->active === null &&

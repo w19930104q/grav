@@ -118,6 +118,33 @@ class PagesServiceProvider implements ServiceProviderInterface
                         $grav->redirect($url, $redirectCode);
                     }
 
+                    // When language is switched via ?lang= query parameter, redirect
+                    // to the canonical URL with the correct language prefix so the
+                    // browser URL stays consistent with the active language.
+                    if ($language->enabled() && isset($_GET['lang'])) {
+                        $grav->redirect($url, $redirectCode ?: 302);
+                    }
+
+                    // When the page content language doesn't match the URL prefix
+                    // (e.g. /en/page showing German content via fallback), redirect
+                    // to the URL with the correct language prefix for the content.
+                    if ($language->enabled() && $language->isLanguageInUrl()) {
+                        $pageLang = $page->language();
+                        if ($pageLang && $pageLang !== $language->getActive()) {
+                            $correctUrl = $pages->route($route, $pageLang) . $pageExtension;
+                            if ($uri->params()) {
+                                $correctUrl .= $correctUrl === '/' ? $uri->params() : $uri->params();
+                            }
+                            if ($uri->query()) {
+                                $correctUrl .= '?' . $uri->query();
+                            }
+                            if ($uri->fragment()) {
+                                $correctUrl .= '#' . $uri->fragment();
+                            }
+                            $grav->redirect($correctUrl, $redirectCode ?: 302);
+                        }
+                    }
+
                     // Default route test and redirect
                     if ($redirectCode) {
                         $uriExtension = $uri->extension();
