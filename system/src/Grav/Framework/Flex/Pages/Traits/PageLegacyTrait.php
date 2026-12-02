@@ -259,6 +259,13 @@ trait PageLegacyTrait
         $cache = $this->getCache('render');
         $key = md5($this->getCacheKey() . '-content');
 
+        if ($this->getNestedProperty('header.permissions.groups')) {
+            $user = Grav::instance()['user'] ?? null;
+            if ($user && $user->authenticated) {
+                $key = md5($key . ':u=' . sha1($user->username . ':' . md5(serialize($user->groups ?? []))));
+            }
+        }
+
         $cache->set($key, $value);
     }
 

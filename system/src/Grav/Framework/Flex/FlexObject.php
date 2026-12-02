@@ -759,6 +759,8 @@ class FlexObject implements FlexObjectInterface, FlexAuthorizeInterface, \String
      */
     public function save()
     {
+        $this->check();
+
         $this->triggerEvent('onBeforeSave');
 
         $storage = $this->getFlexDirectory()->getStorage();

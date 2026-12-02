@@ -838,6 +838,12 @@ trait PageContentTrait
             // Matches the invalidation strategy classic Page uses in
             // getPageContentCacheKey().
             $key = md5($this->getCacheKey() . '-content:cfg=' . (string) $config->checksum());
+            if ($this->getNestedProperty('header.permissions.groups')) {
+                $user = Grav::instance()['user'] ?? null;
+                if ($user && $user->authenticated) {
+                    $key = md5($key . ':u=' . sha1($user->username . ':' . md5(serialize($user->groups ?? []))));
+                }
+            }
             $cached = $cache->get($key);
             if ($cached && $cached['checksum'] === $this->getCacheChecksum()) {
                 $this->_content = $cached['content'] ?? '';

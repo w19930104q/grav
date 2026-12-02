@@ -386,6 +386,11 @@ class PageIndex extends FlexPageIndex implements PageCollectionInterface
 
         $cache = $this->getCache('object');
 
+        $user = Grav::instance()['user'] ?? null;
+        if ($user && $user->authenticated) {
+            $key .= '.u.' . sha1($user->username . ':' . md5(serialize($user->groups ?? [])));
+        }
+
         /** @var Debugger $debugger */
         $debugger = Grav::instance()['debugger'];
 
