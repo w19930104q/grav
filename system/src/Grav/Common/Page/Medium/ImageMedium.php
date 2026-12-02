@@ -94,6 +94,23 @@ class ImageMedium extends Medium implements ImageMediaInterface, ImageManipulate
     }
 
     /**
+     * Exclude request-specific state from serialization so cached Media
+     * instances do not leak transformed state across requests.
+     *
+     * @return string[]
+     */
+    public function __sleep()
+    {
+        $vars = get_object_vars($this);
+        unset($vars['image'], $vars['finished'], $vars['queued_size'], $vars['debug_watermarked']);
+        $vars['transformed'] = false;
+        $vars['watermarked'] = null;
+        $vars['medium_querystring'] = [];
+
+        return array_keys($vars);
+    }
+
+    /**
      * Also unset the image on destruct.
      */
     #[\ReturnTypeWillChange]
@@ -154,6 +171,31 @@ class ImageMedium extends Medium implements ImageMediaInterface, ImageManipulate
         if ($grav['events']->hasListeners('onImageMediumReset')) {
             $grav->fireEvent('onImageMediumReset', new Event(['medium' => $this]));
         }
+
+        return $this;
+    }
+
+    /**
+     * Switch display mode without resetting queued image transformations.
+     *
+     * @param string $mode
+     * @return MediaObjectInterface|$this|null
+     */
+    public function display($mode = 'source')
+    {
+        if ($this->mode === $mode) {
+            return $this;
+        }
+
+        $this->mode = $mode;
+        if ($mode === 'thumbnail') {
+            $thumbnail = $this->getThumbnail();
+
+            return $thumbnail ? $thumbnail->reset() : null;
+        }
+
+        // Only clear HTML attributes, not image transformations.
+        $this->attributes = [];
 
         return $this;
     }
@@ -336,9 +378,7 @@ class ImageMedium extends Medium implements ImageMediaInterface, ImageManipulate
      */
     public function lightbox($width = null, $height = null, $reset = true)
     {
-        if ($this->mode !== 'source') {
-            $this->display('source');
-        }
+        $this->mode = 'source';
 
         if ($width && $height) {
             $this->__call('cropResize', [(int) $width, (int) $height]);
@@ -517,6 +557,13 @@ class ImageMedium extends Medium implements ImageMediaInterface, ImageManipulate
 
         try {
             $this->image->{$method}(...$args);
+
+            // Track the dimensions the image has after this resize operation
+            // so that srcset descriptors and width/height attributes are correct.
+            if (isset(static::$magic_resize_actions[$method])) {
+                $this->set('width', $this->image->width());
+                $this->set('height', $this->image->height());
+            }
 
             /** @var ImageMediaInterface $medium */
             foreach ($this->alternatives as $key => $medium) {
