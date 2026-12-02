@@ -101,6 +101,7 @@ class Assets extends PropertyObject
     /** @var string */
     protected $autoload;
     /** @var bool */
+    protected $enable_asset_hash;
     protected $enable_asset_timestamp;
     /** @var array|null */
     protected $collections;
@@ -263,7 +264,7 @@ class Assets extends PropertyObject
         }
 
         // Add timestamp if it's enabled
-        if ($this->enable_asset_timestamp) {
+        if ($this->enable_asset_timestamp && !$this->enable_asset_hash) {
             $this->timestamp = Grav::instance()['cache']->getKey();
         }
 

@@ -182,7 +182,17 @@ abstract class BaseAsset extends PropertyObject
                 // BaseAsset objects, which include $timestamp) — harmless, but
                 // it does mean upgrading can produce one new bundle file instead
                 // of reusing the previous one.
-                if ($this->timestamp
+                $enable_hash = $config->get('system.assets.enable_asset_hash');
+                if ($enable_hash && $this->modified && !$this->remote) {
+                    if (file_exists($path)) {
+                        $fp = fopen($path, 'rb');
+                        $head = $fp ? fread($fp, 16384) : '';
+                        if ($fp) {
+                            fclose($fp);
+                        }
+                        $this->timestamp = substr(md5($head . filesize($path) . $this->modified), 0, 8);
+                    }
+                } elseif (!$enable_hash && $this->timestamp
                     && $this->modified
                     && $config->get('system.assets.enable_asset_timestamp')
                     && $this->timestamp === Grav::instance()['cache']->getKey()

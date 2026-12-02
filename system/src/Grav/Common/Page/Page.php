@@ -1341,6 +1341,7 @@ class Page implements PageInterface, PageUuidInterface
         if (is_array($cached) && isset($cached['content'], $cached['time']) && is_string($cached['content'])
             && is_array($cached['assets'] ?? null) && $assets->canReplay($cached['assets'])
             && $this->moduleTemplateIsFresh($twig, $template, (int)$cached['time'])
+            && $this->moduleAssetHashesAreFresh($cached['asset_hashes'] ?? null)
         ) {
             // Add the assets the module added when it rendered, in the same order.
             $assets->replay($cached['assets']);
@@ -1361,7 +1362,8 @@ class Page implements PageInterface, PageUuidInterface
 
         // Additions are replayed on a cache hit; a render that removed assets is not cached.
         if (!array_diff($keys, $assets->getAssetKeys()) && $assets->canReplay($added)) {
-            $cache->save($cache_id, ['content' => $this->content, 'time' => $time, 'assets' => $added]);
+            $asset_hashes = $this->collectAssetHashes($added);
+            $cache->save($cache_id, ['content' => $this->content, 'time' => $time, 'assets' => $added, 'asset_hashes' => $asset_hashes]);
         }
     }
 
@@ -1447,6 +1449,78 @@ class Page implements PageInterface, PageUuidInterface
         } catch (Throwable) {
             return false;
         }
+    }
+
+    /**
+     * Verify that the local asset files captured with a cached render still have the same content.
+     *
+     * @param array|null $stored_hashes Asset path => hash, or null when the cache entry predates hash tracking
+     * @return bool
+     */
+    private function moduleAssetHashesAreFresh(?array $stored_hashes): bool
+    {
+        // Entries from before asset-hash tracking was added are still valid.
+        if ($stored_hashes === null) {
+            return true;
+        }
+
+        $config = Grav::instance()['config'];
+        if (!$config->get('system.assets.enable_asset_hash')) {
+            return true;
+        }
+
+        foreach ($stored_hashes as $path => $stored_hash) {
+            if (!file_exists($path)) {
+                return false;
+            }
+            $fp = fopen($path, 'rb');
+            $head = $fp ? fread($fp, 16384) : '';
+            if ($fp) {
+                fclose($fp);
+            }
+            $current_hash = substr(md5($head . filesize($path) . filemtime($path)), 0, 8);
+            if (!hash_equals($stored_hash, $current_hash)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Collect content hashes for every local asset in a recorded addition list.
+     *
+     * @param array $recorded
+     * @return array
+     */
+    private function collectAssetHashes(array $recorded): array
+    {
+        $hashes = [];
+        $locator = Grav::instance()['locator'];
+
+        foreach ($recorded as $call) {
+            $asset_path = $call[2] ?? null;
+            if (!is_string($asset_path)) {
+                continue;
+            }
+
+            if ($locator->isStream($asset_path)) {
+                $path = $locator->findResource($asset_path, true);
+            } else {
+                $path = GRAV_WEBROOT . $asset_path;
+            }
+
+            if ($path && file_exists($path)) {
+                $fp = fopen($path, 'rb');
+                $head = $fp ? fread($fp, 16384) : '';
+                if ($fp) {
+                    fclose($fp);
+                }
+                $hashes[$path] = substr(md5($head . filesize($path) . filemtime($path)), 0, 8);
+            }
+        }
+
+        return $hashes;
     }
 
     /**
